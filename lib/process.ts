@@ -16,7 +16,9 @@ export default async ({ tmpDir, log }: ProcessingContext): Promise<void> => {
   for (const file of files.filter(f => f !== 'vertvolt.csv')) {
     await log.info('Traitement du fichier : ' + file)
     const workbook = XLSX.readFile(path.join(tmpDir, file))
-    const worksheet = workbook.Sheets[workbook.SheetNames[0]]
+    // Prend le premier onglet visible : certains classeurs commencent par des onglets masqués.
+    const sheetName = workbook.Workbook?.Sheets?.find(s => !s.Hidden && s.name)?.name ?? workbook.SheetNames[0]
+    const worksheet = workbook.Sheets[sheetName]
     const data = XLSX.utils.sheet_to_json<any[]>(worksheet, { header: 1 }).slice(2)
     const infos = data.shift()
     if (!infos) {
@@ -41,6 +43,9 @@ export default async ({ tmpDir, log }: ProcessingContext): Promise<void> => {
     const headerRow = data.shift() || []
     const totalIdx = headerRow.indexOf('Total')
     const technos: string[] = totalIdx > 0 ? headerRow.slice(1, totalIdx) : headerRow.slice(1, -1)
+    // Le panneau en pourcentage est à droite du second Total, quand il existe.
+    const pctTotalIdx = totalIdx > 0 ? headerRow.indexOf('Total', totalIdx + 1) : -1
+    const partOffreOffset = pctTotalIdx > 0 ? pctTotalIdx - technos.length : 1
     const block1 = data.splice(0, 13)
     // Bloc 2 : part_sans_soutien_public
     data.splice(0, 7)
@@ -65,7 +70,7 @@ export default async ({ tmpDir, log }: ProcessingContext): Promise<void> => {
       const regRow3 = block3[r] || []
       for (let i = 0; i < technos.length; i++) {
         mwh[region][technos[i]] = {
-          part_offre: regRow1[i + 1],
+          part_offre: regRow1[partOffreOffset + i],
           part_sans_soutien_public: regRow2[i + 1],
           part_gouvernance_partagee: regRow3[i + 1]
         }
