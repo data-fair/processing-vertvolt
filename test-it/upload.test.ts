@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-import { upload } from '../lib/execute.ts'
+import { attachSourcesArchive, upload } from '../lib/execute.ts'
 
 const log = {
   step: async () => {},
@@ -64,6 +64,33 @@ describe('VertVolt upload', () => {
     assert.equal(calls[0].method, 'POST')
     assert.equal(calls[0].url, 'api/v1/datasets/existing-dataset-id')
     assert.deepEqual(patches, [])
+  })
+
+  it('should attach a zip archive of xlsx sources to the dataset', async () => {
+    const tmpDir = await mkdtemp(path.join(tmpdir(), 'vertvolt-attach-'))
+    tmpDirs.push(tmpDir)
+    await writeFile(path.join(tmpDir, 'source.xlsx'), 'fake xlsx')
+    const calls: any[] = []
+    const axios = async (config: any) => {
+      calls.push(config)
+      if (config.method === 'POST') return { data: { name: 'vertvolt-sources.zip', size: 123, mimetype: 'application/zip', updatedAt: '2026-12-16T00:00:00.000Z' } }
+      if (config.method === 'GET') return { data: { attachments: [{ name: 'existing.pdf', type: 'file' }] } }
+      return { data: {} }
+    }
+
+    await attachSourcesArchive({ tmpDir, axios, log } as any, 'dataset-1')
+
+    assert.equal(calls.length, 3)
+    assert.equal(calls[0].method, 'POST')
+    assert.equal(calls[0].url, 'api/v1/datasets/dataset-1/metadata-attachments')
+    assert.equal(calls[1].method, 'GET')
+    assert.equal(calls[2].method, 'PATCH')
+    assert.equal(calls[2].url, 'api/v1/datasets/dataset-1')
+    const attachments = calls[2].data.attachments
+    assert.deepEqual(attachments.map((a: any) => a.name), ['existing.pdf', 'vertvolt-sources.zip'])
+    assert.equal(attachments[1].type, 'file')
+    assert.equal(attachments[1].title, 'Fichiers sources VertVolt')
+    assert.equal(attachments[1].includeInCatalogPublications, false)
   })
 
   it('should refuse to update without a dataset id', async () => {

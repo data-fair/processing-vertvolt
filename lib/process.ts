@@ -6,27 +6,70 @@ import path from 'node:path'
 import { EOL } from 'node:os'
 import datasetSchema from './dataset-schema.ts'
 
-type BlockPanel = {
-  pctOffset: number
-  totalIdx: number
+const TECHNO_ALIASES: Record<string, string> = {
+  'Mécanique/Hydraulique et Marine': 'Mécanique / Hydraulique et Marine',
+  'Mécanique/Vent': 'Mécanique / Vent',
+  'Chaleur/Géothermique': 'Chaleur / Géothermique',
+  'Chaleur/Solaire': 'Chaleur / Solaire',
+  'Renouvelable/Solide': 'Renouvelable / Solide',
+  'Renouvelable/Solide/Bois/Sous-produits forestiers et déchets': 'Renouvelable /Solide / Bois / Sous-produits forestiers et déchets',
+  'Solide/Déchets ménagers/Biogène': 'Solide / Déchets ménagers / Biogène',
+  'Renouvelable/Gaz': 'Renouvelable / Gaz'
 }
 
-const blockPanel = (header: any[], technosCount: number): BlockPanel => {
-  const totalIdx = header.indexOf('Total')
-  const pctTotalIdx = totalIdx > 0 ? header.indexOf('Total', totalIdx + 1) : -1
-  return { pctOffset: pctTotalIdx > 0 ? pctTotalIdx - technosCount : -1, totalIdx }
+type Block = {
+  grandTotal: number
+  regions: any[][]
 }
 
-const toShare = (row: any[], block: BlockPanel, technosCount: number, i: number): any => {
-  const pctValue = block.pctOffset >= 0 ? row[block.pctOffset + i] : undefined
-  if (pctValue !== undefined && pctValue !== null) return Number(pctValue) / 100
-  const value = Number(row[i + 1]) || 0
-  let total = Number(row[block.totalIdx])
-  if (block.totalIdx <= 0 || !Number.isFinite(total) || total === 0) {
-    total = 0
-    for (let j = 0; j < technosCount; j++) total += Number(row[j + 1]) || 0
+const toNumber = (value: any): number => {
+  const n = Number(value)
+  return Number.isFinite(n) ? n : 0
+}
+
+const cleanNumeric = (value: any): any => {
+  if (typeof value === 'string' && /^(na|n\/a|-)$/i.test(value.trim())) return null
+  return value ?? null
+}
+
+const isTableHeader = (row: any[]): boolean => {
+  if (!Array.isArray(row)) return false
+  const totalIdx = row.indexOf('Total')
+  if (totalIdx <= 1) return false
+  return row.slice(1, totalIdx).some(v => typeof v === 'string' && v.trim().length > 0)
+}
+
+const parseBlock = (rows: any[][], headerIdx: number, technosCount: number): Block => {
+  const regions: any[][] = []
+  for (let r = headerIdx + 1; r < rows.length && regions.length < 13; r++) {
+    const row = rows[r]
+    if (!row || isTableHeader(row)) break
+    if (row[0] === 'Total') break
+    if (row[0]) regions.push(row)
   }
-  return total ? value / total : 0
+  let grandTotal = 0
+  for (const row of regions) {
+    for (let i = 0; i < technosCount; i++) grandTotal += toNumber(row[i + 1])
+  }
+  return { grandTotal, regions }
+}
+
+const toShare = (row: any[], block: Block, i: number): number => {
+  return block.grandTotal ? toNumber(row[i + 1]) / block.grandTotal : 0
+}
+
+const findRecapRows = (workbook: XLSX.WorkBook): any[][] | null => {
+  const meta = workbook.Workbook?.Sheets
+  const sheetNames = meta?.length
+    ? meta.filter(s => !s.Hidden && s.name).map(s => s.name as string)
+    : workbook.SheetNames
+  for (const name of sheetNames) {
+    const worksheet = workbook.Sheets[name]
+    if (!worksheet) continue
+    const rows = XLSX.utils.sheet_to_json<any[]>(worksheet, { header: 1, defval: null })
+    if (rows.some(r => r?.[0] === 'Nom du fournisseur') && rows.some(isTableHeader)) return rows
+  }
+  return null
 }
 
 export default async ({ tmpDir, log }: ProcessingContext): Promise<void> => {
@@ -39,73 +82,63 @@ export default async ({ tmpDir, log }: ProcessingContext): Promise<void> => {
   for (const file of files.filter(f => f !== 'vertvolt.csv')) {
     await log.info('Traitement du fichier : ' + file)
     const workbook = XLSX.readFile(path.join(tmpDir, file))
-    // Prend le premier onglet visible : certains classeurs commencent par des onglets masqués.
-    const sheetName = workbook.Workbook?.Sheets?.find(s => !s.Hidden && s.name)?.name ?? workbook.SheetNames[0]
-    const worksheet = workbook.Sheets[sheetName]
-    const data = XLSX.utils.sheet_to_json<any[]>(worksheet, { header: 1 }).slice(2)
-    const infos = data.shift()
-    if (!infos) {
+    const rows = findRecapRows(workbook)
+    if (!rows) {
+      await log.warning(`Fichier ${file} ignoré : onglet Recap introuvable`)
+      continue
+    }
+    const infoHeaderIdx = rows.findIndex(r => r?.[0] === 'Nom du fournisseur')
+    const info = rows[infoHeaderIdx + 1]
+    if (!info) {
       await log.warning(`Fichier ${file} ignoré : pas de données d'information`)
       continue
     }
+
+    const headerRow = rows[infoHeaderIdx]
+    const oldTemplate = String(headerRow[4] ?? '').toLowerCase().includes('recours arenh')
     const base = {
-      nom_fournisseur: infos[0],
-      nom_offre: infos[1],
-      url_offre: data[0]?.[1],
-      niveau_labelisation: infos[2],
-      statut_offre: infos[3],
-      Recours_ARENH_fournisseur: infos[4],
-      clients_offre_labelisee: infos[5],
-      part_sans_soutien_public_offre: infos[6],
-      part_gouvernance_partagee_offre: infos[7],
-      couverture_demi_horaire_offre: infos[8],
-      part_suivi_consommation_offre: infos[9]
+      nom_fournisseur: info[0],
+      nom_offre: info[1],
+      url_offre: rows[infoHeaderIdx + 2]?.[1] ?? null,
+      niveau_labelisation: info[2],
+      statut_offre: info[3],
+      Recours_ARENH_fournisseur: oldTemplate ? cleanNumeric(info[4]) : null,
+      clients_offre_labelisee: cleanNumeric(info[5]),
+      part_sans_soutien_public_offre: cleanNumeric(info[6]),
+      part_gouvernance_partagee_offre: cleanNumeric(info[7]),
+      couverture_demi_horaire_offre: cleanNumeric(info[8]),
+      part_suivi_consommation_offre: cleanNumeric(info[9])
     }
-    // Bloc 1 : part_offre
-    data.splice(0, 6)
-    const header1 = data.shift() || []
-    const totalIdx = header1.indexOf('Total')
-    const technos: string[] = totalIdx > 0 ? header1.slice(1, totalIdx) : header1.slice(1, -1)
-    const panel1 = blockPanel(header1, technos.length)
-    const block1 = data.splice(0, 13)
-    // Bloc 2 : part_sans_soutien_public
-    data.splice(0, 7)
-    const header2 = data.shift() || []
-    const panel2 = blockPanel(header2, technos.length)
-    const block2 = data.splice(0, 13)
-    // Bloc 3 : part_gouvernance_partagee
-    data.splice(0, 5)
-    const header3 = data.shift() || []
-    const panel3 = blockPanel(header3, technos.length)
-    const block3 = data.splice(0, 13)
+
+    const tableHeaders = rows.map((r, i) => isTableHeader(r) ? i : -1).filter(i => i >= 0)
+    if (tableHeaders.length < 3) {
+      await log.warning(`Fichier ${file} ignoré : ${tableHeaders.length} tableau(x) trouvé(s) au lieu de 3`)
+      continue
+    }
+    const firstHeader = rows[tableHeaders[0]]
+    const totalIdx = firstHeader.indexOf('Total')
+    const rawTechnos: string[] = totalIdx > 0 ? firstHeader.slice(1, totalIdx) : firstHeader.slice(1, -1)
+    const technos = rawTechnos.map(t => TECHNO_ALIASES[t] ?? t)
+    const blocks = tableHeaders.slice(0, 3).map(hi => parseBlock(rows, hi, technos.length))
+    const [block1, block2, block3] = blocks
 
     // Les 3 blocs alignent toujours les 13 mêmes régions dans le même ordre.
     // On indexe par position pour résister aux variations de libellé entre blocs
     // (un fichier ENGIE 2024 contient une annotation parasite sur le nom de région
     // du bloc 1 qui n'est pas reprise dans les blocs 2 et 3).
-    const mwh: Record<string, Record<string, any>> = {}
-    for (let r = 0; r < block1.length; r++) {
-      const regRow1 = block1[r]
+    for (let r = 0; r < block1.regions.length; r++) {
+      const regRow1 = block1.regions[r]
       const region = regRow1?.[0]
       if (!region) continue
-      mwh[region] = {}
-      const regRow2 = block2[r] || []
-      const regRow3 = block3[r] || []
+      const regRow2 = block2.regions[r] || []
+      const regRow3 = block3.regions[r] || []
       for (let i = 0; i < technos.length; i++) {
-        mwh[region][technos[i]] = {
-          part_offre: toShare(regRow1, panel1, technos.length, i),
-          part_sans_soutien_public: toShare(regRow2, panel2, technos.length, i),
-          part_gouvernance_partagee: toShare(regRow3, panel3, technos.length, i)
-        }
-      }
-    }
-
-    for (const [region, technosMap] of Object.entries(mwh)) {
-      for (const [technologie, values] of Object.entries(technosMap)) {
         const fields: Record<string, any> = {
           region,
-          technologie,
-          ...values,
+          technologie: technos[i],
+          part_offre: toShare(regRow1, block1, i),
+          part_sans_soutien_public: toShare(regRow2, block2, i),
+          part_gouvernance_partagee: toShare(regRow3, block3, i),
           ...base
         }
         await outFile.write(datasetSchema.map(f => (fields[f.key] !== null && fields[f.key] !== undefined) ? `"${String(fields[f.key])}"` : '').join(',') + EOL)

@@ -28,7 +28,7 @@ export default [
   },
   {
     key: 'Recours_ARENH_fournisseur',
-    type: 'boolean',
+    type: 'string',
     title: 'Recours ARENH par le fournisseur'
   },
   {
