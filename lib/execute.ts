@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import path from 'node:path'
 import fs from 'fs-extra'
 import FormData from 'form-data'
+import AdmZip from 'adm-zip'
 import { downloadFile, listFiles, type SftpCredentials } from './fetch-utils.ts'
 import datasetSchema from './dataset-schema.ts'
 import process from './process.ts'
@@ -20,9 +21,60 @@ export const run = async (context: ProcessingContext<ProcessingConfig>): Promise
   await download(context)      // Download files from SFTP
   await process(context)   // Process XLSX files to CSV
 
+  // Audit temporaire : archive des sources attachée au JDD privé (à retirer ensuite).
+  if (context.processingConfig.datasetMode === 'update') await attachSources(context)
+
   // Upload to Data Fair (unless skipUpload is true)
   if (!context.processingConfig.skipUpload) await upload(context)
   else await context.log.info('Upload ignoré (skipUpload = true)')
+}
+
+const SOURCES_ARCHIVE = 'vertvolt-sources.zip'
+
+const attachSources = async ({ processingConfig, tmpDir, axios, log }: ProcessingContext<ProcessingConfig>): Promise<void> => {
+  const datasetId = processingConfig.dataset?.id
+  if (!datasetId) {
+    await log.warning('Pas d\'identifiant de jeu de données : archive des sources ignorée')
+    return
+  }
+  const files = (await fs.readdir(tmpDir)).filter(f => /\.xlsx$/i.test(f))
+  if (!files.length) {
+    await log.warning('Aucun fichier XLSX à archiver')
+    return
+  }
+
+  await log.step('Archivage temporaire des sources XLSX')
+  const zipPath = path.join(tmpDir, SOURCES_ARCHIVE)
+  const zip = new AdmZip()
+  for (const file of files) zip.addLocalFile(path.join(tmpDir, file))
+  await fs.writeFile(zipPath, zip.toBuffer())
+
+  const formData = new FormData()
+  formData.append('attachment', fs.createReadStream(zipPath), { filename: SOURCES_ARCHIVE })
+  const contentLength = await promisify(formData.getLength.bind(formData))()
+  const datasetHref = `api/v1/datasets/${datasetId}`
+  const response = await axios({
+    method: 'POST',
+    url: `${datasetHref}/metadata-attachments`,
+    data: formData,
+    maxContentLength: Infinity,
+    maxBodyLength: Infinity,
+    headers: { ...formData.getHeaders(), 'Content-Length': contentLength }
+  })
+
+  const name = response.data?.name ?? SOURCES_ARCHIVE
+  const dataset = (await axios({ method: 'GET', url: datasetHref })).data
+  const attachments = (dataset.attachments ?? []).filter((a: { name?: string }) => a.name !== name)
+  attachments.push({
+    ...response.data,
+    type: 'file',
+    name,
+    title: 'Sources XLSX VertVolt (audit temporaire)',
+    includeInCatalogPublications: false
+  })
+  await axios({ method: 'PATCH', url: datasetHref, data: { attachments } })
+  await fs.remove(zipPath)
+  await log.info(`Archive des sources jointe au jeu de données : ${name} (${files.length} fichier(s))`)
 }
 
 const download = async ({ processingConfig, secrets, tmpDir, log }: ProcessingContext<ProcessingConfig>): Promise<void> => {
