@@ -6,6 +6,29 @@ import path from 'node:path'
 import { EOL } from 'node:os'
 import datasetSchema from './dataset-schema.ts'
 
+type BlockPanel = {
+  pctOffset: number
+  totalIdx: number
+}
+
+const blockPanel = (header: any[], technosCount: number): BlockPanel => {
+  const totalIdx = header.indexOf('Total')
+  const pctTotalIdx = totalIdx > 0 ? header.indexOf('Total', totalIdx + 1) : -1
+  return { pctOffset: pctTotalIdx > 0 ? pctTotalIdx - technosCount : -1, totalIdx }
+}
+
+const toShare = (row: any[], block: BlockPanel, technosCount: number, i: number): any => {
+  const pctValue = block.pctOffset >= 0 ? row[block.pctOffset + i] : undefined
+  if (pctValue !== undefined && pctValue !== null) return Number(pctValue) / 100
+  const value = Number(row[i + 1]) || 0
+  let total = Number(row[block.totalIdx])
+  if (block.totalIdx <= 0 || !Number.isFinite(total) || total === 0) {
+    total = 0
+    for (let j = 0; j < technosCount; j++) total += Number(row[j + 1]) || 0
+  }
+  return total ? value / total : 0
+}
+
 export default async ({ tmpDir, log }: ProcessingContext): Promise<void> => {
   await log.step('Traitement des fichiers')
 
@@ -40,20 +63,20 @@ export default async ({ tmpDir, log }: ProcessingContext): Promise<void> => {
     }
     // Bloc 1 : part_offre
     data.splice(0, 6)
-    const headerRow = data.shift() || []
-    const totalIdx = headerRow.indexOf('Total')
-    const technos: string[] = totalIdx > 0 ? headerRow.slice(1, totalIdx) : headerRow.slice(1, -1)
-    // Le panneau en pourcentage est à droite du second Total, quand il existe.
-    const pctTotalIdx = totalIdx > 0 ? headerRow.indexOf('Total', totalIdx + 1) : -1
-    const partOffreOffset = pctTotalIdx > 0 ? pctTotalIdx - technos.length : 1
+    const header1 = data.shift() || []
+    const totalIdx = header1.indexOf('Total')
+    const technos: string[] = totalIdx > 0 ? header1.slice(1, totalIdx) : header1.slice(1, -1)
+    const panel1 = blockPanel(header1, technos.length)
     const block1 = data.splice(0, 13)
     // Bloc 2 : part_sans_soutien_public
     data.splice(0, 7)
-    data.shift()
+    const header2 = data.shift() || []
+    const panel2 = blockPanel(header2, technos.length)
     const block2 = data.splice(0, 13)
     // Bloc 3 : part_gouvernance_partagee
     data.splice(0, 5)
-    data.shift()
+    const header3 = data.shift() || []
+    const panel3 = blockPanel(header3, technos.length)
     const block3 = data.splice(0, 13)
 
     // Les 3 blocs alignent toujours les 13 mêmes régions dans le même ordre.
@@ -70,9 +93,9 @@ export default async ({ tmpDir, log }: ProcessingContext): Promise<void> => {
       const regRow3 = block3[r] || []
       for (let i = 0; i < technos.length; i++) {
         mwh[region][technos[i]] = {
-          part_offre: regRow1[partOffreOffset + i],
-          part_sans_soutien_public: regRow2[i + 1],
-          part_gouvernance_partagee: regRow3[i + 1]
+          part_offre: toShare(regRow1, panel1, technos.length, i),
+          part_sans_soutien_public: toShare(regRow2, panel2, technos.length, i),
+          part_gouvernance_partagee: toShare(regRow3, panel3, technos.length, i)
         }
       }
     }

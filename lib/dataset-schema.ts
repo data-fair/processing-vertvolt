@@ -79,12 +79,12 @@ export default [
     key: 'part_sans_soutien_public',
     type: 'number',
     title: 'Part sans soutien public',
-    description: 'MWh - Installation construite récemment sans soutien public'
+    description: 'Part (entre 0 et 1) de l\'électricité provenant d\'installations construites récemment sans soutien public'
   },
   {
     key: 'part_gouvernance_partagee',
     type: 'number',
     title: 'Part gouvernance partagée',
-    description: 'MWh - Installations sous gouvernance partagée'
+    description: 'Part (entre 0 et 1) de l\'électricité provenant d\'installations sous gouvernance partagée'
   }
 ] as const
