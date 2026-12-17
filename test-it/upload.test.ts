@@ -41,6 +41,11 @@ const runUpload = async (processingConfig: any) => {
   return { calls, patches }
 }
 
+const getBody = (call: any) => {
+  const raw = call.data._streams.find((s: any) => typeof s === 'string' && s.startsWith('{'))
+  return raw ? JSON.parse(raw) : undefined
+}
+
 describe('VertVolt upload', () => {
   it('should let data-fair generate the id when creating a dataset', async () => {
     const { calls, patches } = await runUpload({
@@ -51,6 +56,9 @@ describe('VertVolt upload', () => {
     assert.equal(calls.length, 1)
     assert.equal(calls[0].method, 'POST')
     assert.equal(calls[0].url, 'api/v1/datasets')
+    const body = getBody(calls[0])
+    assert.equal(body.title, 'VertVolt')
+    assert.ok(body.schema.some((f: any) => f.key === 'typologie_offre'))
     assert.deepEqual(patches, [{ datasetMode: 'update', dataset: { id: 'df-generated-id', title: 'VertVolt' } }])
   })
 
@@ -63,6 +71,9 @@ describe('VertVolt upload', () => {
     assert.equal(calls.length, 1)
     assert.equal(calls[0].method, 'POST')
     assert.equal(calls[0].url, 'api/v1/datasets/existing-dataset-id')
+    const body = getBody(calls[0])
+    assert.ok(body.schema.some((f: any) => f.key === 'typologie_offre'))
+    assert.equal(body.title, undefined)
     assert.deepEqual(patches, [])
   })
 

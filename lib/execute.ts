@@ -92,14 +92,12 @@ export const upload = async ({ processingConfig, processingId, tmpDir, axios, lo
   const formData = new FormData()
   formData.append('dataset', fs.createReadStream(filePath))
 
+  const body: Record<string, any> = { schema: datasetSchema }
   if (!isUpdate) {
-    const body = {
-      title: processingConfig.dataset?.title || `VertVolt - ${new Date().toISOString()}`,
-      schema: datasetSchema,
-      extras: { processingId }
-    }
-    formData.append('body', JSON.stringify(body))
+    body.title = processingConfig.dataset?.title || `VertVolt - ${new Date().toISOString()}`
+    body.extras = { processingId }
   }
+  formData.append('body', JSON.stringify(body))
 
   const contentLength = await promisify(formData.getLength.bind(formData))()
 

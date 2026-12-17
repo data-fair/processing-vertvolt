@@ -21,7 +21,7 @@ after(async () => {
   for (const dir of tmpDirs) await rm(dir, { recursive: true, force: true })
 })
 
-const makeRows = (header: any[], rows1: any[][], rows2: any[][], rows3: any[][], oldTemplate = false) => {
+const makeRows = (header: any[], rows1: any[][], rows2: any[][], rows3: any[][]) => {
   const rows: any[][] = []
   for (let i = 0; i < 63; i++) rows.push([])
   rows[0] = ['Identité de l\'offre']
@@ -30,14 +30,14 @@ const makeRows = (header: any[], rows1: any[][], rows2: any[][], rows3: any[][],
     'Nom de l\'offre',
     'Niveau de labélisation',
     'Situation de l\'offre vis-à-vis des contrôles',
-    oldTemplate ? 'Recours ARENH par le fournisseur' : 'Typologie d\'offre',
+    'Typologie d\'offre',
     'Part des clients ayant souscrit à une offre labélisée',
     'Installation construite récemment sans soutien public',
     'Installation sous gouvernance partagée',
     'Taux moyen de couverture',
     'Part des clients de l\'offre ayant activé le suivi de consommation'
   ]
-  rows[2] = ['Fournisseur', 'Offre', 'Niveau engagé', 'Déclaratif', oldTemplate ? 'Oui' : 'Offre pour les particuliers', 1, 0.25, 0.4, 0.8, 0.5]
+  rows[2] = ['Fournisseur', 'Offre', 'Niveau engagé', 'Déclaratif', 'Offre pour les particuliers', 1, 0.25, 0.4, 0.8, 0.5]
   rows[3] = [null, 'https://example.fr/offre']
   rows[9] = header
   rows[30] = header
@@ -87,7 +87,7 @@ describe('VertVolt process', () => {
     assert.equal(vent.nom_fournisseur, 'Fournisseur')
     assert.equal(vent.region, 'Région A')
     assert.equal(vent.technologie, 'Vent')
-    assert.equal(vent.Recours_ARENH_fournisseur, '')
+    assert.equal(vent.typologie_offre, 'Offre pour les particuliers')
     assert.equal(vent.clients_offre_labelisee, '1')
     assert.equal(vent.part_sans_soutien_public_offre, '0.25')
     assert.equal(vent.part_gouvernance_partagee_offre, '0.4')
@@ -141,14 +141,12 @@ describe('VertVolt process', () => {
       [null, ...oldTech, 'Total'],
       [['Région A', 10, 0, 0, 0, 0, 0, 0, 0, 10], ['Région B', 30, 0, 0, 0, 0, 0, 0, 0, 30]],
       [['Région A', 0, 0, 0, 0, 0, 0, 0, 0, 0], ['Région B', 0, 0, 0, 0, 0, 0, 0, 0, 0]],
-      [['Région A', 0, 0, 0, 0, 0, 0, 0, 0, 0], ['Région B', 0, 0, 0, 0, 0, 0, 0, 0, 0]],
-      true
+      [['Région A', 0, 0, 0, 0, 0, 0, 0, 0, 0], ['Région B', 0, 0, 0, 0, 0, 0, 0, 0, 0]]
     )
     rows[2][0] = 'BCM Energy'
     rows[2][1] = 'Offre BCM'
     rows[2][2] = 'Niveau engagé'
     rows[2][3] = 'Déclaratif'
-    rows[2][4] = 'Oui'
     rows[2][6] = 'NA'
     rows[2][7] = 'NA'
     rows[2][8] = 'NA'
@@ -165,7 +163,7 @@ describe('VertVolt process', () => {
     const regionA = fields(out[1])
     assert.equal(regionA.nom_fournisseur, 'BCM Energy')
     assert.equal(regionA.url_offre, '')
-    assert.equal(regionA.Recours_ARENH_fournisseur, 'Oui')
+    assert.equal(regionA.typologie_offre, 'Offre pour les particuliers')
     assert.equal(regionA.part_sans_soutien_public_offre, '')
     assert.equal(regionA.technologie, 'Mécanique / Hydraulique et Marine')
     assert.equal(regionA.part_offre, '0.25')

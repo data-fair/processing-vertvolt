@@ -27,9 +27,9 @@ export default [
     title: 'Statut de l\'offre'
   },
   {
-    key: 'Recours_ARENH_fournisseur',
+    key: 'typologie_offre',
     type: 'string',
-    title: 'Recours ARENH par le fournisseur'
+    title: 'Typologie d\'offre'
   },
   {
     key: 'clients_offre_labelisee',

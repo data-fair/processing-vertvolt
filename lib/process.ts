@@ -94,15 +94,13 @@ export default async ({ tmpDir, log }: ProcessingContext): Promise<void> => {
       continue
     }
 
-    const headerRow = rows[infoHeaderIdx]
-    const oldTemplate = String(headerRow[4] ?? '').toLowerCase().includes('recours arenh')
     const base = {
       nom_fournisseur: info[0],
       nom_offre: info[1],
       url_offre: rows[infoHeaderIdx + 2]?.[1] ?? null,
       niveau_labelisation: info[2],
       statut_offre: info[3],
-      Recours_ARENH_fournisseur: oldTemplate ? cleanNumeric(info[4]) : null,
+      typologie_offre: cleanNumeric(info[4]),
       clients_offre_labelisee: cleanNumeric(info[5]),
       part_sans_soutien_public_offre: cleanNumeric(info[6]),
       part_gouvernance_partagee_offre: cleanNumeric(info[7]),
